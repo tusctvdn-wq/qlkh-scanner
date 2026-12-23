@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>Quét mã QLKH</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f3f7;color:#172235;font-family:Arial,sans-serif}
+main{max-width:540px;margin:auto;padding:20px 16px 32px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{font-size:25px;margin:0;color:#175b9d}p{line-height:1.55;margin:10px 0}
+.panel{background:#fff;border-radius:14px;padding:16px;box-shadow:0 2px 10px #17223512}
+#reader{width:100%;overflow:hidden;border-radius:9px;background:#eef3f8;min-height:140px}#reader video{max-width:100%;display:block}
+button{font:inherit;font-size:17px;font-weight:bold;border:0;border-radius:9px;min-height:48px;padding:12px 16px;background:#1769bd;color:white;cursor:pointer;width:100%;margin-top:10px}
+button.secondary{background:#e6edf5;color:#243951}button:disabled{opacity:.55;cursor:default}
+#status{white-space:pre-wrap;font-size:16px;overflow-wrap:anywhere;color:#43546b}#status.error{color:#a62620}
+#result{padding:14px;background:#edf7ef;border-radius:9px;margin-top:12px}#result input{width:100%;padding:12px;font-size:20px;border:1px solid #8ca594;border-radius:7px}
+#result[hidden]{display:none}#kind{font-weight:bold;color:#225e32}small{color:#546478;font-size:14px;line-height:1.5;display:block;margin-top:14px}
+</style>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<main>
+<header><h1>Quét mã QLKH</h1></header>
+<section class="panel">
+  <p>Đưa mã QR hoặc mã vạch vào camera. Mã sẽ được nhận diện tự động.</p>
+  <div id="reader" aria-label="Hình ảnh camera"></div>
+  <p id="status" role="status" aria-live="polite">Đang chuẩn bị camera…</p>
+  <button id="start" type="button">Mở camera sau</button>
+  <button id="switch" class="secondary" type="button" hidden>Đổi camera</button>
+  <div id="result" hidden>
+    <p id="kind"></p>
+    <input id="code" aria-label="Mã đã quét" readonly>
+    <button id="copy" class="secondary" type="button">Sao chép mã</button>
+    <button id="send" type="button">Gửi lại về QLKH</button>
+  </div>
+  <button id="cancel" class="secondary" type="button">Đóng / Quay lại QLKH</button>
+  <small>Hình ảnh được xử lý trực tiếp trong trình duyệt. Không gửi ảnh, tài khoản hay dữ liệu thu cước lên máy chủ.</small>
+</section>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const ALLOWED = ['QR_CODE','CODE_128','CODE_39','CODE_93','CODABAR','EAN_13','EAN_8','UPC_A','UPC_E','ITF','RSS_14','RSS_EXPANDED'];
+const params = new URLSearchParams(location.hash.slice(1));
+const nonce = params.get('nonce') || '';
+const sourceOrigin = params.get('origin') || '';
+// Chỉ kết nối với Google Apps Script, không gửi kết quả tới trang tùy ý.
+function validOrigin(origin) {
+  try {
+    const u = new URL(origin);
+    return origin === u.origin && u.protocol === 'https:' && !u.port &&
+      (u.hostname === 'script.google.com' || u.hostname === 'script.googleusercontent.com' ||
+      /^[a-z0-9-]+[.-]script\.googleusercontent\.com$/i.test(u.hostname));
+  } catch (e) { return false; }
+}
+const paired = params.get('v') === '3' && /^[a-f0-9]{48}$/.test(nonce) && validOrigin(sourceOrigin);
+let scanner = null, state = 'idle', seq = 0, result = null, facing = 'environment', acked = false, timer = null;
+function status(msg, error=false) { el('status').textContent=msg; el('status').className=error?'error':''; }
+function refresh() {
+  el('start').disabled = state === 'starting' || state === 'running' || state === 'stopping';
+  el('start').textContent = result ? 'Quét mã khác' : 'Mở camera sau';
+  el('switch').hidden = state !== 'running';
+  el('result').hidden = !result;
+  el('send').hidden = !paired || !window.opener || acked;
+}
+function errText(e) { return e && (e.message ? (e.name ? e.name+': ' : '')+e.message : String(e)) || 'Lỗi không xác định'; }
+async function release(s) {
+  if (!s) return;
+  try { if(s.isScanning) await s.stop(); } catch(e) {}
+  el('reader').querySelectorAll('video').forEach(v=>{try{if(v.srcObject)v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}catch(e){}});
+  try{s.clear()}catch(e){}
+}
+function sendResult() {
+  if (!result || acked) return;
+  if (!paired || !window.opener) { status('Đã đọc mã. Sao chép mã và trở lại QLKH để tìm '+(result.format==='QR_CODE'?'theo mã khách hàng.':'theo số phiếu thu.')); return; }
+  try {
+    window.opener.postMessage({type:'QLKH_SCAN_RESULT',version:3,nonce,code:result.code,format:result.format},sourceOrigin);
+    status('Đã đọc mã. Đang gửi về QLKH…');
+    clearTimeout(timer);
+    timer=setTimeout(()=>{if(!acked)status('Chưa nhận xác nhận từ QLKH. Nhấn Gửi lại hoặc sao chép mã rồi đổi về tab QLKH.',true)},2500);
+  } catch(e){status('Không thể gửi tự động. Sao chép mã và quay lại QLKH.',true);}
+}
+window.addEventListener('message',e=>{
+  const d=e.data;
+  if(!paired || !result || e.source!==window.opener || e.origin!==sourceOrigin || !d || d.type!=='QLKH_SCAN_ACK' || d.version!==3 || d.nonce!==nonce || acked)return;
+  acked=true;clearTimeout(timer);status('Đã gửi mã thành công. Đang quay lại QLKH…');refresh();
+  // ACK xác nhận phía Web App đã tiếp nhận, không có nghĩa đã thu tiền.
+  setTimeout(()=>{try{window.opener.focus()}catch(e){} window.close();status('Đã gửi mã. Nếu tab không tự đóng, hãy quay lại tab QLKH.');},400);
+});
+function decode(text, decoded, ticket) {
+  if(ticket!==seq || result || (state!=='starting'&&state!=='running')) return;
+  const f=String(decoded?.result?.format?.formatName||'').toUpperCase();
+  let code=String(text||'').trim();
+  if(!ALLOWED.includes(f) || !code)return;
+  if(f==='QR_CODE') code=code.split(/\s+/)[0];
+  if(!code || code.length>512){status('Mã không hợp lệ hoặc quá dài.',true);return;}
+  result={format:f,code};el('kind').textContent=f==='QR_CODE'?'Mã khách hàng (QR)':'Số phiếu thu (mã vạch)';
+  el('code').value=code;refresh();
+  // Sau khi start hoàn tất, luôn dừng camera trước khi gửi.
+  if(state==='running') finish(ticket);
+}
+async function finish(ticket){
+  if(ticket!==seq || !result || state==='stopping')return;
+  state='stopping';refresh();
+  const old=scanner;scanner=null;await release(old);
+  if(ticket!==seq)return;
+  state='idle';refresh();sendResult();
+}
+async function start(which='environment') {
+  if(state!=='idle')return;
+  if(acked){status('Mã đã gửi. Hãy quay lại QLKH để bắt đầu một lượt quét mới.');return;}
+  if(!isSecureContext || window.self!==window.top || !navigator.mediaDevices?.getUserMedia){
+    status('Camera cần trang HTTPS mở trực tiếp trong trình duyệt, không phải iframe.',true);return;
+  }
+  if(typeof Html5Qrcode==='undefined'){status('Không tải được thư viện quét. Kiểm tra mạng rồi tải lại trang.',true);return;}
+  clearTimeout(timer);result=null;state='starting';facing=which;const ticket=++seq;refresh();status('Đang mở camera…');
+  try{
+    const formats=ALLOWED.map(k=>Html5QrcodeSupportedFormats[k]).filter(x=>x!==undefined);
+    scanner=new Html5Qrcode('reader',{formatsToSupport:formats,verbose:false});
+    await scanner.start({facingMode:which},{fps:12,aspectRatio:1.5},(text,d)=>decode(text,d,ticket),()=>{});
+    if(ticket!==seq){await release(scanner);scanner=null;return;}
+    state='running';refresh();
+    if(result){await finish(ticket);return;}
+    status('Đang quét trực tiếp. Giữ mã rõ nét trong khung camera.');
+  }catch(e){
+    await release(scanner);scanner=null;state='idle';refresh();
+    if(ticket===seq)status('Không mở được camera: '+errText(e)+'\nKiểm tra quyền camera của trang GitHub Pages và thử lại. Có thể mở bằng Chrome hoặc Safari.',true);
+  }
+}
+el('start').addEventListener('click',()=>start('environment'));
+el('switch').addEventListener('click',async()=>{if(state!=='running'||result)return;const t=++seq;state='stopping';refresh();let old=scanner;scanner=null;await release(old);if(t!==seq)return;state='idle';start(facing==='environment'?'user':'environment')});
+el('send').addEventListener('click',sendResult);
+el('copy').addEventListener('click',async()=>{if(!result)return;try{await navigator.clipboard.writeText(result.code);status('Đã sao chép mã. Quay về QLKH và dán vào ô tra cứu.');}catch(e){el('code').focus();el('code').select();status('Hãy nhấn giữ mã để sao chép thủ công.');}});
+el('cancel').addEventListener('click',()=>{++seq;clearTimeout(timer);release(scanner);if(paired&&window.opener){try{window.opener.postMessage({type:'QLKH_SCAN_CANCEL',version:3,nonce},sourceOrigin);window.opener.focus()}catch(e){}}window.close();status('Hãy đóng tab này và quay về QLKH.');});
+window.addEventListener('pagehide',()=>{++seq;clearTimeout(timer);release(scanner);});
+window.addEventListener('DOMContentLoaded',()=>{refresh();start();});
+</script>
+</body>
+</html>
